@@ -451,7 +451,7 @@
   </div>
 </div>
 
-<!-- Three.js r147 经典全局构建（自托管于 assets/，离线/弱网也能打开，演示更稳） -->
+<!-- Three.js r147 与 OrbitControls 由 CDN 加载，主站不可用时尝试备用站点。 -->
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script>window.THREE||document.write('<script src="https://unpkg.com/three@0.147.0/build/three.min.js"><\/script>')</script>
 <script>window.THREE||document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.147.0/three.min.js"><\/script>')</script>
@@ -499,11 +499,17 @@ function setProgress(p, tip){ loadBar.style.width = Math.round(p*100)+'%'; loadP
 function nextFrame(){ return new Promise(function(res){ requestAnimationFrame(res); }); }
 
 /* ---------- WebGL 检测 ---------- */
+if(!window.THREE || typeof window.THREE.OrbitControls !== 'function'){
+  document.getElementById('loading').style.display='none';
+  document.querySelector('#nogl p').textContent='未能加载三维展示组件，请检查网络连接并刷新页面。';
+  document.getElementById('nogl').style.display='flex';
+  return;
+}
 var renderer = null;
 try{
   renderer = new THREE.WebGLRenderer({ canvas:canvas, antialias:true });
 }catch(e){ renderer = null; }
-if(!renderer || !window.THREE){
+if(!renderer){
   document.getElementById('loading').style.display='none';
   document.getElementById('nogl').style.display='flex';
   return;
@@ -1371,6 +1377,7 @@ var HINTS = {
   'fp':'WASD / 方向键移动 · 按住鼠标拖拽环视 · Esc 回到 3D 漫游'
 };
 function setMode(mode){
+  if(state.mode === 'fp' && mode !== 'fp') resetFirstPersonInput();
   state.mode = mode;
   document.querySelectorAll('[data-mode]').forEach(function(b){ b.classList.toggle('active', b.dataset.mode===mode); });
   document.body.classList.toggle('plan-mode', mode==='plan');
@@ -1396,6 +1403,15 @@ document.querySelectorAll('[data-mode]').forEach(function(b){
 
 /* 第一人称：WASD + 拖拽环视，位置限定户型内 */
 var fp = { yaw:2.6, pitch:-0.05, keys:{}, dragging:false, lx:0, ly:0 };
+function resetFirstPersonInput(){
+  fp.keys = {};
+  fp.dragging = false;
+}
+window.addEventListener('blur', resetFirstPersonInput);
+window.addEventListener('pointercancel', resetFirstPersonInput);
+document.addEventListener('visibilitychange', function(){
+  if(document.hidden) resetFirstPersonInput();
+});
 function enterFP(cx, cz){
   perspCam.position.set(cx, 1.6, cz);
   fp.yaw = Math.atan2(-(0-cx), -(0.8-cz)); /* 朝向户型中心 */
@@ -1414,7 +1430,7 @@ window.addEventListener('pointermove', function(e){
 });
 window.addEventListener('pointerup', function(){ fp.dragging=false; });
 window.addEventListener('keydown', function(e){
-  fp.keys[e.code]=true;
+  if(state.mode==='fp') fp.keys[e.code]=true;
   if(e.code==='Escape' && state.mode==='fp') setMode('3d');
   if(state.mode==='fp' && ['ArrowUp','ArrowDown','Space'].indexOf(e.code)>=0) e.preventDefault();
 });
@@ -1641,6 +1657,10 @@ function endArrangePointer(e){
 }
 window.addEventListener('pointerup', endArrangePointer);
 window.addEventListener('pointercancel', endArrangePointer);
+window.addEventListener('blur', function(){
+  arrange.pointers = {};
+  endArrangePointer({});
+});
 
 /* 旋转 / 重置补间（与渲染循环解耦，仅推进数值） */
 function tweenObj(o, toPos, toRot, dur){
